@@ -1,0 +1,357 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تطبيق AR Drawing</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: linear-gradient(135deg, #74ebd5, #acb6e5);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .screen {
+            display: none;
+            width: 100%;
+            height: 100%;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        #screen1 {
+            display: flex;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            max-width: 400px;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 1.8rem;
+            color: #333;
+            margin-bottom: 20px;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.1);
+        }
+
+        #uploadButton {
+            padding: 12px 24px;
+            background: linear-gradient(45deg, #ff6f61, #ffb88c);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1.1rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        #uploadButton:hover {
+            transform: scale(1.05);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        #screen2 {
+            background: #000;
+            position: relative;
+        }
+
+        #cameraContainer {
+            position: relative;
+            width: 100%;
+            height: 80%;
+            overflow: hidden;
+            border-bottom: 2px solid #fff;
+        }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        #overlayImage {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            transform-origin: center;
+            transition: opacity 0.2s, transform 0.2s;
+        }
+
+        .controls {
+            width: 100%;
+            padding: 15px;
+            background: rgba(255, 255, 255, 0.95);
+            border-top-left-radius: 20px;
+            border-top-right-radius: 20px;
+            box-shadow: 0 -5px 15px rgba(0, 0, 0, 0.2);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .control-group {
+            width: 100%;
+            margin-bottom: 15px;
+        }
+
+        label {
+            font-size: 1rem;
+            color: #333;
+            font-weight: bold;
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: #ff6f61;
+            cursor: pointer;
+        }
+
+        .backButton {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            padding: 10px 20px;
+            background: linear-gradient(45deg, #f44336, #ff6659);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .backButton:hover {
+            transform: scale(1.05);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .error-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 75, 75, 0.95);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            max-width: 90%;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+            z-index: 1000;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .screen.active {
+            display: flex;
+            animation: fadeIn 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <div id="screen1" class="screen active">
+        <h1>اختر صورة للرسم</h1>
+        <input type="file" id="imageUpload" accept="image/*" style="display: none;">
+        <button id="uploadButton"><i class="fas fa-upload"></i> تحميل الصورة</button>
+    </div>
+
+    <div id="screen2" class="screen">
+        <button id="backToScreen1" class="backButton"><i class="fas fa-arrow-right"></i> رجوع</button>
+        <div id="cameraContainer">
+            <video id="video" autoplay playsinline></video>
+            <img id="overlayImage" src="" alt="صورة التراكب">
+        </div>
+        <div class="controls">
+            <div class="control-group">
+                <label for="opacitySlider"><i class="fas fa-adjust"></i> الشفافية:</label>
+                <input type="range" id="opacitySlider" min="0" max="1" step="0.01" value="0.5">
+            </div>
+            <div class="control-group">
+                <label for="zoomSlider"><i class="fas fa-search"></i> التكبير/التصغير:</label>
+                <input type="range" id="zoomSlider" min="0.5" max="3" step="0.1" value="1">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const screen1 = document.getElementById('screen1');
+        const screen2 = document.getElementById('screen2');
+        const imageUpload = document.getElementById('imageUpload');
+        const uploadButton = document.getElementById('uploadButton');
+        const video = document.getElementById('video');
+        const overlayImage = document.getElementById('overlayImage');
+        const opacitySlider = document.getElementById('opacitySlider');
+        const zoomSlider = document.getElementById('zoomSlider');
+        const backToScreen1 = document.getElementById('backToScreen1');
+
+        // عرض رسالة خطأ
+        function showError(message) {
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'error-message';
+            errorDiv.innerHTML = `
+                <p>${message}</p>
+                <button onclick="this.parentElement.remove()">حسنًا</button>
+            `;
+            document.body.appendChild(errorDiv);
+        }
+
+        // التحقق من دعم الكاميرا
+        function checkCameraSupport() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showError('جهازك أو متصفحك لا يدعم الوصول إلى الكاميرا. جرب متصفحًا آخر مثل Chrome أو Safari.');
+                return false;
+            }
+            return true;
+        }
+
+        // زر التحميل يفتح ملف الإدخال
+        uploadButton.addEventListener('click', () => {
+            if (checkCameraSupport()) {
+                imageUpload.click();
+            }
+        });
+
+        // عند اختيار الصورة، قم بتحميلها وعرض الشاشة الثانية
+        imageUpload.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    overlayImage.src = e.target.result;
+                    startCamera();
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // بدء الكاميرا وتبديل الشاشات
+        async function startCamera() {
+            if (!checkCameraSupport()) return;
+
+            screen1.classList.remove('active');
+            screen2.classList.add('active');
+
+            try {
+                // محاولة استخدام الكاميرا الخلفية
+                let stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                video.srcObject = stream;
+            } catch (error) {
+                console.error('خطأ في الكاميرا الخلفية:', error);
+                try {
+                    // محاولة استخدام الكاميرا الأمامية كبديل
+                    let stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+                    video.srcObject = stream;
+                } catch (innerError) {
+                    console.error('خطأ في الكاميرا الأمامية:', innerError);
+                    let errorMessage = 'تعذر الوصول إلى الكاميرا. ';
+                    if (innerError.name === 'NotAllowedError') {
+                        errorMessage += 'يرجى منح إذن الوصول إلى الكاميرا وإعادة المحاولة.';
+                    } else if (innerError.name === 'NotFoundError') {
+                        errorMessage += 'لم يتم العثور على كاميرا في جهازك.';
+                    } else {
+                        errorMessage += 'تأكد من أنك تستخدم اتصال HTTPS ومتصفح مدعوم.';
+                    }
+                    showError(errorMessage);
+                    screen2.classList.remove('active');
+                    screen1.classList.add('active');
+                }
+            }
+        }
+
+        // التحكم في الشفافية
+        opacitySlider.addEventListener('input', (event) => {
+            overlayImage.style.opacity = event.target.value;
+        });
+
+        // التحكم في التكبير/التصغير
+        zoomSlider.addEventListener('input', (event) => {
+            overlayImage.style.transform = `scale(${event.target.value})`;
+        });
+
+        // زر الرجوع إلى الشاشة الأولى
+        backToScreen1.addEventListener('click', () => {
+            screen2.classList.remove('active');
+            screen1.classList.add('active');
+
+            // إيقاف الكاميرا
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(track => track.stop());
+            }
+            overlayImage.src = ''; // إعادة تعيين الصورة
+        });
+    </script>
+</body>
+</html>
